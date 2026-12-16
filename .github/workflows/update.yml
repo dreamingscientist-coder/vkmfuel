@@ -1,0 +1,48 @@
+# Every day: download prices, save the history, publish the web page
+name: vkmfuel
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # 06:17 UTC = 07:17 (winter) or 08:17 (summer) in France
+  workflow_dispatch:        # adds the "Run workflow" button (works on a phone)
+
+permissions:
+  contents: write   # save fuel-history.js
+  pages: write      # publish the page
+  id-token: write   # required by GitHub Pages
+
+concurrency:
+  group: vkmfuel
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download prices
+        run: python3 update_prices.py
+
+      - name: Save history in the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add fuel-history.js
+          git diff --cached --quiet || { git commit -m "Update prices"; git push; }
+
+      - name: Prepare the website
+        run: |
+          mkdir site
+          cp fuel-price-tracker.html site/index.html
+          cp fuel-history.js site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
