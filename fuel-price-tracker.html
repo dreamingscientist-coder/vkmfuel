@@ -103,14 +103,18 @@
   }
   $('lang').addEventListener('change', render);
   $('period').addEventListener('change', render);
-  // PNG button: phones open the Share sheet, computers download the file
+   // PNG button: show the poster as an image; long-press it to save
   $('png').addEventListener('click', () => {
-    const url = $('poster').toDataURL('image/png');
-    const bytes = Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0));
-    const file = new File([bytes], 'vkmfuel.png', {type: 'image/png'});
-    if (navigator.maxTouchPoints > 0 && navigator.canShare?.({files: [file]}))
-      navigator.share({files: [file]}).catch(() => {});   // closing the sheet is fine
-    else download(url, file.name);
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:9;overflow:auto;background:#000e;color:#fff;padding:50px 12px';
+    const hint = document.createElement('p');
+    hint.textContent = 'Nhấn giữ ảnh → Lưu vào Ảnh. Chạm ra ngoài ảnh để đóng.';
+    const image = new Image();
+    image.src = $('poster').toDataURL('image/png');
+    image.style.cssText = 'width:100%;max-width:540px';
+    box.append(hint, image);
+    box.addEventListener('click', e => { if (e.target !== image) box.remove(); });
+    document.body.append(box);
   });
   $('csv').addEventListener('click', () => {
     const lines = ['fuel,date,avg,min,max,count'];
