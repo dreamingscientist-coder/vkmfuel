@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vkmfuel</title>
+<style>
+  /* PAGE around the poster (follows light / dark mode) */
+  :root{color-scheme:light;--bg:#e8ecf1;--ink:#14213d;--box:#fff}
+  @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10141c;--ink:#eef2f8;--box:#1d2431}}
+  body{margin:0;padding:20px 12px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;text-align:center}
+  nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:14px}
+  select,button{font:inherit;padding:9px 14px;border-radius:9px;border:1px solid #8894a8;background:var(--box);color:var(--ink);cursor:pointer}
+  #png{background:#ffd23f;color:#14213d;border-color:#ffd23f;font-weight:700}
+  canvas{width:100%;max-width:540px;height:auto;border-radius:14px}
+</style>
+</head>
+<body>
+<nav>
+  <select id="lang" aria-label="Language"><option value="fr">Français</option><option value="vi">Tiếng Việt</option><option value="en">English</option></select>
+  <select id="period" aria-label="Period"><option value="14">14</option><option value="30">30</option><option value="0">Max</option></select>
+  <button id="png">Download image (PNG)</button>
+  <button id="csv">Export CSV</button>
+</nav>
+<!-- 1080 x 1350 = Instagram / Facebook portrait post -->
+<canvas id="poster" width="1080" height="1350" role="img" aria-label="Fuel price poster"></canvas>
+<p id="status"></p>
+
+<script src="fuel-history.js"></script>
+<script>
+/* PARTS: 1 Settings, 2 Drawing helpers, 3 Poster, 4 Buttons */
+(() => {
+  /* 1. SETTINGS: [data name, label, colour] */
+  const FUELS = [['Gazole','Gazole','#ffd23f'],['E10','SP95-E10','#5ee08a'],['SP98','SP98','#4fd1e8'],
+                 ['SP95','SP95','#b6e35a'],['E85','E85','#c59bff'],['GPLc','GPL','#ff9a62']];
+  const TEXT = {
+    fr:{title:'Prix des carburants',sub:'Moyenne en France, €/litre',source:'Source : prix-carburants.gouv.fr (Licence Ouverte)',empty:'Lancez la commande vkmfuel'},
+    vi:{title:'Giá xăng dầu tại Pháp',sub:'Giá trung bình cả nước, €/lít',source:'Nguồn: prix-carburants.gouv.fr (Licence Ouverte)',empty:'Hãy chạy lệnh vkmfuel'},
+    en:{title:'Fuel prices in France',sub:'National average, €/litre',source:'Source: prix-carburants.gouv.fr (Open Licence)',empty:'Run the vkmfuel command'}};
+  const history = window.FUEL_HISTORY || {};
+  const $ = id => document.getElementById(id);
+  const ctx = $('poster').getContext('2d');
+
+  /* 2. DRAWING HELPERS */
+  function write(text, x, y, size, color, align = 'left', weight = 700) {
+    ctx.font = `${weight} ${size}px "Avenir Next Condensed", "Avenir Next", system-ui, sans-serif`;
+    ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(text, x, y);
+  }
+  function panel(x, y, w, h, color) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, 24); ctx.fill();
+  }
+  // Small trend line with a soft fill and a dot on the latest value
+  function spark(values, x, y, w, h, color) {
+    const low = Math.min(...values), span = Math.max(...values) - low || 1;
+    const points = values.map((v, i) => [
+      x + (values.length > 1 ? i * w / (values.length - 1) : w),
+      y + h - (values.length > 1 ? (v - low) / span : .5) * h]);
+    const path = () => { ctx.beginPath(); points.forEach(([a, b]) => ctx.lineTo(a, b)); };
+    path(); ctx.lineTo(x + w, y + h + 14); ctx.lineTo(points[0][0], y + h + 14);
+    ctx.fillStyle = color + '33'; ctx.fill();
+    path(); ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(...points.at(-1), 10, 0, 7); ctx.fillStyle = color; ctx.fill();
+  }
+
+  /* 3. POSTER: looks like a petrol-station price board */
+  function render() {
+    const t = TEXT[$('lang').value];
+    const locale = $('lang').value;
+    const all = Object.keys(history).sort();
+    const days = all.slice(-Number($('period').value));   // slice(-0) = everything
+    const date = d => new Date(d + 'T12:00:00').toLocaleDateString(locale, {day:'numeric', month:'long', year:'numeric'});
+    const price = v => v.toLocaleString(locale, {minimumFractionDigits:3, maximumFractionDigits:3});
+    ctx.fillStyle = '#14213d'; ctx.fillRect(0, 0, 1080, 1350);
+    write(t.title, 60, 112, 80, '#fff');
+    write(t.sub, 60, 165, 36, '#b8c4da', 'left', 500);
+    if (days.length) write(`${date(days[0])} → ${date(days.at(-1))}`, 60, 214, 32, '#ffd23f');
+    else write(t.empty, 540, 700, 44, '#fff', 'center');
+
+    let row = 0;
+    for (const [key, label, color] of FUELS) {
+      const values = days.map(d => history[d].grades[key]?.avg).filter(Number.isFinite);
+      if (!values.length) continue;
+      const y = 250 + row++ * 170;
+      panel(40, y, 1000, 154, '#1f3057');
+      panel(64, y + 24, 14, 106, color);
+      write(label, 104, y + 68, 44, '#fff');
+      // change since the first day shown, in cents
+      const cents = (values.at(-1) - values[0]) * 100;
+      const arrow = Math.abs(cents) < .05 ? '=' : cents > 0 ? '▲' : '▼';
+      const tone = arrow === '▲' ? '#ff7b72' : arrow === '▼' ? '#5ee08a' : '#b8c4da';
+      write(`${arrow} ${Math.abs(cents).toFixed(1)} ct`, 104, y + 118, 36, tone);
+      spark(values, 350, y + 34, 350, 78, color);
+      write(price(values.at(-1)), 1005, y + 108, 96, color, 'right');
+    }
+    write(t.source, 540, 1315, 28, '#b8c4da', 'center', 500);
+    $('status').textContent = all.length ? '' : t.empty;
+  }
+
+  /* 4. BUTTONS */
+  function download(href, name) {
+    const link = document.createElement('a');
+    link.href = href; link.download = name; link.click();
+  }
+  $('lang').addEventListener('change', render);
+  $('period').addEventListener('change', render);
+  $('png').addEventListener('click', () => download($('poster').toDataURL('image/png'), 'vkmfuel.png'));
+  $('csv').addEventListener('click', () => {
+    const lines = ['fuel,date,avg,min,max,count'];
+    for (const [day, s] of Object.entries(history))
+      for (const [fuel, v] of Object.entries(s.grades))
+        lines.push([fuel, day, v.avg, v.min, v.max, v.count].join(','));
+    download('data:text/csv;charset=utf-8,' + encodeURIComponent(lines.join('\n')), 'vkmfuel.csv');
+  });
+  render();
+})();
+</script>
+</body>
+</html>
